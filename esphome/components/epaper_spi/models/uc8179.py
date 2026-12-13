@@ -118,29 +118,12 @@ waveshare_7_5_v2.extend(
 )
 
 
-# 60-byte register LUTs for the black-and-white differential partial refresh of the four-level
-# model, 10 groups of [VS, TP0..TP3, RP] with only group 0 used. WW, KK and the border get an empty
-# waveform, so pixels that stay light or stay dark (gray levels included) are not driven; KW drives
-# toward white (VS 10b) and WK toward black (VS 01b) for TP0 = 0x0C frames. The bit polarity in the
-# driver, these slot assignments and the 0x50 = 0xA9 border setting only work together.
-_LUT_SIZE = 60
-
-
-def _lut(*head: int) -> tuple[int, ...]:
-    return head + (0,) * (_LUT_SIZE - len(head))
-
-
-_LUT_VCOM = _lut(0x00, 0x0C, 0x01, 0x00, 0x00, 0x01)
-_LUT_NOOP = _lut()
-_LUT_KW = _lut(0x80, 0x0C, 0x01, 0x00, 0x00, 0x01)
-_LUT_WK = _lut(0x40, 0x0C, 0x01, 0x00, 0x00, 0x01)
-
-
 class UC8179Gray4(UC8179):
     """Four-level grayscale on UC8179 panels, with black-and-white differential partial refresh.
 
-    The driver selects the OTP four-level waveform after power-on; the register LUTs below are
-    used only by partial updates.
+    Sends only panel setting and VCOM/CDI before power-on, matching Waveshare's
+    EPD_7IN5_V2_Init_4Gray so the panel keeps its factory OTP drive voltages. Booster soft start
+    (0x06) and the forced-temperature OTP waveform are sent by the driver after power-on.
     """
 
     class_name = "EPaperUC8179Gray4"
@@ -154,29 +137,11 @@ class UC8179Gray4(UC8179):
         super().__init__(name, class_name=class_name, **defaults)
 
     def get_init_sequence(self, config: dict) -> tuple:
-        width, height = self.get_dimensions(config)
         return (
-            # POWER SETTING
-            (0x01, 0x07, 0x07, 0x3F, 0x3F),
-            # BOOSTER SOFT START
-            (0x06, 0x27, 0x27, 0x18, 0x17),
             # PANEL SETTING (black/white mode, LUT from OTP)
             (0x00, 0x1F),
-            # RESOLUTION SETTING (width x height)
-            ultrachip_resolution(width, height),
-            # DUAL SPI MODE (disabled)
-            (0x15, 0x00),
             # VCOM AND DATA INTERVAL SETTING
             (0x50, 0x10, 0x07),
-            # TCON SETTING
-            (0x60, 0x22),
-            # Register LUTs for partial updates: VCOM, WW, KW, WK, KK, border
-            (0x20, *_LUT_VCOM),
-            (0x21, *_LUT_NOOP),
-            (0x22, *_LUT_KW),
-            (0x23, *_LUT_WK),
-            (0x24, *_LUT_NOOP),
-            (0x25, *_LUT_NOOP),
         )
 
 

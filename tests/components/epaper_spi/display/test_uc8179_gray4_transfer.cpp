@@ -38,8 +38,10 @@ class TestableUC8179Gray4 : public EPaperUC8179Gray4 {
 
   void set_partial(bool partial) { this->partial_ = partial; }
   bool has_comparison_frame() const { return this->sent_.is_valid(); }
+  uint16_t next_delay() const { return this->next_delay_; }
 
   using EPaperUC8179Gray4::deep_sleep;
+  using EPaperUC8179Gray4::power_off;
   using EPaperUC8179Gray4::reset;
   using EPaperUC8179Gray4::transfer_data;
 
@@ -51,7 +53,7 @@ using Bytes = std::vector<uint8_t>;
 namespace {
 
 Color color_for_level(uint8_t level) {
-  static constexpr uint8_t GRAYS[4] = {0, 64, 128, 255};
+  static constexpr uint8_t GRAYS[4] = {0, 85, 170, 255};
   const uint8_t v = GRAYS[level];
   return Color(v, v, v);
 }
@@ -65,9 +67,10 @@ size_t count(const Bytes &commands, uint8_t command) { return std::count(command
 
 }  // namespace
 
-/// A full update sends the inverted low bits to DTM1 (0x10) and inverted high bits to DTM2 (0x13),
-/// and selects the four-level OTP waveform without entering partial mode.
-TEST(EPaperUC8179Gray4, FullPushSendsInvertedLowAndHighBitPlanes) {
+/// A full update sends booster soft start (0x06) and the forced-temperature four-level OTP
+/// waveform (0xE0/0xE5), then inverted low bits to DTM1 (0x10) and inverted high bits to DTM2
+/// (0x13), matching Waveshare's EPD_7IN5_V2_Init_4Gray / EPD_7IN5_V2_Display_4Gray.
+TEST(EPaperUC8179Gray4, FullPushSendsBoosterWaveformAndInvertedPlanes) {
   TestableUC8179Gray4 display(8, 1);
   RecordingDelegate bus(&display.dc);
   display.install(&bus, 1);
@@ -78,6 +81,7 @@ TEST(EPaperUC8179Gray4, FullPushSendsInvertedLowAndHighBitPlanes) {
   display.set_partial(false);
   display.run_push();
 
+  EXPECT_EQ(bus.data[0x06], (Bytes{0x27, 0x27, 0x18, 0x17}));
   EXPECT_EQ(bus.data[0xE0], (Bytes{0x02}));
   EXPECT_EQ(bus.data[0xE5], (Bytes{0x5F}));
   EXPECT_EQ(count(bus.commands, 0x00), 0u) << "full update overrode PSR";
@@ -88,45 +92,47 @@ TEST(EPaperUC8179Gray4, FullPushSendsInvertedLowAndHighBitPlanes) {
 }
 
 /// With partial updates enabled, a full update records the high bits for the next partial update.
-/// A partial update then enables the register LUTs and partial window, sending the previous high
-/// bits to DTM1 and the new high bits to DTM2, both inverted, and updates the stored frame.
-TEST(EPaperUC8179Gray4, PartialPushSendsPreviousAndNewHighBitsWithRegisterLuts) {
+/// A partial update then selects the panel's OTP partial waveform (0x50 = 0xA9/0x07, 0xE5 = 0x6E,
+/// partial window), sending non-inverted previous high bits to DTM1 and new high bits to DTM2
+/// (1 = white), and updates the stored frame.
+TEST(EPaperUC8179Gray4, PartialPushSendsPreviousAndNewHighBitsWithOtpPartialWaveform) {
   TestableUC8179Gray4 display(8, 2);
   RecordingDelegate bus(&display.dc);
   display.install(&bus, 5);
   ASSERT_TRUE(display.has_comparison_frame());
 
-  // Row 0: 0,1,2,3,0,1,2,3 -> high bits 0x33, inverted 0xCC
-  // Row 1: all dark (level 1) -> high bits 0x00, inverted 0xFF
+  // Row 0: 0,1,2,3,0,1,2,3 -> high bits 0x33
+  // Row 1: all dark (level 1) -> high bits 0x00
   draw_row(display, 0, {0, 1, 2, 3, 0, 1, 2, 3});
   draw_row(display, 1, {1, 1, 1, 1, 1, 1, 1, 1});
   display.set_partial(false);
   display.run_push();
   bus.clear();
 
-  // Change left half of row 1 to light (level 2) -> high bits 0xF0, inverted 0x0F
+  // Change left half of row 1 to light (level 2) -> high bits 0xF0
   draw_row(display, 1, {2, 2, 2, 2, 1, 1, 1, 1});
   display.set_partial(true);
   display.run_push();
 
-  EXPECT_EQ(bus.data[0xE0], (Bytes{0x02}));
-  EXPECT_EQ(bus.data[0xE5], (Bytes{0x5F}));
-  EXPECT_EQ(bus.data[0x00], (Bytes{0x3F}));
+  EXPECT_EQ(count(bus.commands, 0x06), 0u) << "partial update sent 4-gray booster setting";
   EXPECT_EQ(bus.data[0x50], (Bytes{0xA9, 0x07}));
+  EXPECT_EQ(bus.data[0xE0], (Bytes{0x02}));
+  EXPECT_EQ(bus.data[0xE5], (Bytes{0x6E}));
   EXPECT_EQ(count(bus.commands, 0x91), 1u);
   EXPECT_EQ(bus.data[0x90], (Bytes{0x00, 0x00, 0x00, 0x07, 0x00, 0x00, 0x00, 0x01, 0x01}));
-  EXPECT_EQ(bus.data[0x10], (Bytes{0xCC, 0xFF})) << "DTM1 did not receive previous high bits";
-  EXPECT_EQ(bus.data[0x13], (Bytes{0xCC, 0x0F})) << "DTM2 did not receive new high bits";
+  EXPECT_EQ(bus.data[0x10], (Bytes{0x33, 0x00})) << "DTM1 did not receive previous high bits";
+  EXPECT_EQ(bus.data[0x13], (Bytes{0x33, 0xF0})) << "DTM2 did not receive new high bits";
 
   // A second partial compares against the frame just sent
   bus.clear();
   display.run_push();
-  EXPECT_EQ(bus.data[0x10], (Bytes{0xCC, 0x0F})) << "sent_ was not updated by the previous partial";
-  EXPECT_EQ(bus.data[0x13], (Bytes{0xCC, 0x0F}));
+  EXPECT_EQ(bus.data[0x10], (Bytes{0x33, 0xF0})) << "sent_ was not updated by the previous partial";
+  EXPECT_EQ(bus.data[0x13], (Bytes{0x33, 0xF0}));
 }
 
-/// Partial updates turned on after setup allocate the comparison frame at the next reset.
-/// Until a whole frame has been sent into it, a partial update falls back to a full four-level push.
+/// Partial updates turned on after setup allocate the comparison frame at the next reset and set
+/// the post-reset settle delay. Until a whole frame has been sent into it, a partial update falls
+/// back to a full four-level push.
 TEST(EPaperUC8179Gray4, PartialUpdatesTurnedOnAfterSetupAllocateAtResetAndWaitForFullFrame) {
   TestableUC8179Gray4 display(8, 1);
   RecordingDelegate bus(&display.dc);
@@ -135,6 +141,7 @@ TEST(EPaperUC8179Gray4, PartialUpdatesTurnedOnAfterSetupAllocateAtResetAndWaitFo
 
   display.set_full_update_every(5);
   ASSERT_TRUE(display.reset());
+  EXPECT_EQ(display.next_delay(), 20u);
   ASSERT_TRUE(display.has_comparison_frame());
 
   draw_row(display, 0, {0, 1, 2, 3, 0, 1, 2, 3});
@@ -150,19 +157,22 @@ TEST(EPaperUC8179Gray4, PartialUpdatesTurnedOnAfterSetupAllocateAtResetAndWaitFo
   display.set_partial(true);
   display.run_push();
   EXPECT_EQ(count(bus.commands, 0x91), 1u);
-  EXPECT_EQ(bus.data[0x10], (Bytes{0xCC}));
-  EXPECT_EQ(bus.data[0x13], (Bytes{0xCC}));
+  EXPECT_EQ(bus.data[0x10], (Bytes{0x33}));
+  EXPECT_EQ(bus.data[0x13], (Bytes{0x33}));
 }
 
-/// Every update sends both planes, so deep sleep is always used even with partial updates enabled.
-TEST(EPaperUC8179Gray4, DeepSleepAlwaysSleepsWithPartialUpdatesEnabled) {
+/// Power-off floats VCOM/border (0x50 = 0xF7) before 0x02, and deep sleep always sleeps even with
+/// partial updates enabled, matching Waveshare's EPD_7IN5_V2_Sleep.
+TEST(EPaperUC8179Gray4, PowerOffAndDeepSleepMatchWaveshareSleep) {
   TestableUC8179Gray4 display(8, 1);
   RecordingDelegate bus(&display.dc);
   display.install(&bus, 5);
 
+  display.power_off();
   display.deep_sleep();
 
-  EXPECT_EQ(bus.commands, (Bytes{0x07}));
+  EXPECT_EQ(bus.commands, (Bytes{0x50, 0x02, 0x07}));
+  EXPECT_EQ(bus.data[0x50], (Bytes{0xF7}));
   EXPECT_EQ(bus.data[0x07], (Bytes{0xA5}));
 }
 
@@ -180,7 +190,7 @@ TEST(EPaperUC8179Gray4, YieldingPartialTransferResumesAndIgnoresMidTransferFullR
   display.run_push();
   bus.clear();
 
-  // Partial push with black rows at the start
+  // Partial push with black rows
   display.fill(Color::BLACK);
   display.set_partial(true);
   ASSERT_FALSE(display.transfer_data());
@@ -189,8 +199,8 @@ TEST(EPaperUC8179Gray4, YieldingPartialTransferResumesAndIgnoresMidTransferFullR
 
   EXPECT_GT(calls, 1) << "transfer never yielded";
   EXPECT_EQ(count(bus.commands, 0x91), 1u);
-  EXPECT_EQ(bus.data[0x10], Bytes(160, 0x00)) << "DTM1 did not carry previous white frame (inverted)";
-  EXPECT_EQ(bus.data[0x13], Bytes(160, 0xFF)) << "DTM2 did not carry new black frame (inverted)";
+  EXPECT_EQ(bus.data[0x10], Bytes(160, 0xFF)) << "DTM1 did not carry previous white frame (1 = white)";
+  EXPECT_EQ(bus.data[0x13], Bytes(160, 0x00)) << "DTM2 did not carry new black frame (0 = black)";
 }
 
 }  // namespace esphome::epaper_spi::testing
