@@ -10,6 +10,7 @@ Supported models:
   648x480 pixels, also sold by Seeed as 0583BN-T81-D2
 - waveshare-7.5in-v2-4gray: the Waveshare 7.5" V2 in four-level grayscale, with
   black-and-white differential partial refresh that keeps unchanged gray pixels
+- seeed-reterminal-e1001-4gray: Seeed reTerminal E1001 in four-level grayscale
 
 Panel configuration and power-on (0x04) are both sent during the INITIALISE
 state; the state machine's built-in busy wait then covers the power-on delay
@@ -146,10 +147,26 @@ class UC8179Gray4(UC8179):
 
 
 # Waveshare 7.5" V2 (EPD_7in5_V2) in four-level grayscale
-UC8179Gray4(
+waveshare_7_5_v2_4gray = UC8179Gray4(
     "waveshare-7.5in-v2-4gray",
     width=800,
     height=480,
     # A full four-level refresh takes about 2 s
     minimum_update_interval="5s",
+)
+
+# Seeed reTerminal E1001 in four-level grayscale, with the board's built-in display pins
+waveshare_7_5_v2_4gray.extend(
+    "seeed-reterminal-e1001-4gray",
+    cs_pin=10,
+    dc_pin=11,
+    reset_pin=12,
+    busy_pin={
+        "number": 13,
+        "inverted": True,
+        "mode": {
+            "input": True,
+            "pullup": True,
+        },
+    },
 )
