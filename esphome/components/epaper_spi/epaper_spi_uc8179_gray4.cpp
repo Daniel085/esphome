@@ -15,8 +15,8 @@ bool EPaperUC8179Gray4::reset() {
   return true;
 }
 
-// Sent after power-on, like Waveshare's EPD_7IN5_V2_Init_4Gray and EPaperUC8179's refresh mode,
-// since the booster soft-start and forced-temperature waveform registers follow power-on.
+// Sent after power-on, like EPaperUC8179's refresh mode, since the forced-temperature
+// waveform registers follow power-on.
 void EPaperUC8179Gray4::set_gray4_mode_(bool partial) {
   if (partial) {
     // Panel's OTP black-and-white partial waveform with flipped data polarity (1 = white)
@@ -27,7 +27,6 @@ void EPaperUC8179Gray4::set_gray4_mode_(bool partial) {
     return;
   }
   // Four-level OTP waveform, matching Waveshare's EPD_7IN5_V2_Init_4Gray
-  this->cmd_data(CMD_BOOSTER_SOFT_START, {0x27, 0x27, 0x18, 0x17});
   this->cmd_data(CMD_CCSET, {0x02});
   this->cmd_data(CMD_TSSET, {0x5F});
 }

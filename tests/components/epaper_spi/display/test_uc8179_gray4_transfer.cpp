@@ -67,10 +67,10 @@ size_t count(const Bytes &commands, uint8_t command) { return std::count(command
 
 }  // namespace
 
-/// A full update sends booster soft start (0x06) and the forced-temperature four-level OTP
-/// waveform (0xE0/0xE5), then inverted low bits to DTM1 (0x10) and inverted high bits to DTM2
-/// (0x13), matching Waveshare's EPD_7IN5_V2_Init_4Gray / EPD_7IN5_V2_Display_4Gray.
-TEST(EPaperUC8179Gray4, FullPushSendsBoosterWaveformAndInvertedPlanes) {
+/// A full update selects the forced-temperature four-level OTP waveform (0xE0/0xE5), then sends
+/// inverted low bits to DTM1 (0x10) and inverted high bits to DTM2 (0x13), matching Waveshare's
+/// EPD_7IN5_V2_Display_4Gray.
+TEST(EPaperUC8179Gray4, FullPushSendsWaveformAndInvertedPlanes) {
   TestableUC8179Gray4 display(8, 1);
   RecordingDelegate bus(&display.dc);
   display.install(&bus, 1);
@@ -81,7 +81,6 @@ TEST(EPaperUC8179Gray4, FullPushSendsBoosterWaveformAndInvertedPlanes) {
   display.set_partial(false);
   display.run_push();
 
-  EXPECT_EQ(bus.data[0x06], (Bytes{0x27, 0x27, 0x18, 0x17}));
   EXPECT_EQ(bus.data[0xE0], (Bytes{0x02}));
   EXPECT_EQ(bus.data[0xE5], (Bytes{0x5F}));
   EXPECT_EQ(count(bus.commands, 0x00), 0u) << "full update overrode PSR";

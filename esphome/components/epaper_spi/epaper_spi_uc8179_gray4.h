@@ -10,9 +10,9 @@ namespace esphome::epaper_spi {
  * 4-gray sample.
  *
  * The framebuffer packs 2 bits per pixel (4 per byte, most significant pixel first). A full update
- * selects the panel's OTP four-level waveform after power-on (booster soft start 0x06, 0xE0 = 0x02,
- * 0xE5 = 0x5F) and sends each level's low bit to DTM1 (0x10) and high bit to DTM2 (0x13), inverted
- * so white is 0 on the wire.
+ * selects the panel's OTP four-level waveform after power-on (0xE0 = 0x02, 0xE5 = 0x5F) and sends
+ * each level's low bit to DTM1 (0x10) and high bit to DTM2 (0x13), inverted so white is 0 on the
+ * wire.
  *
  * With partial updates enabled (full_update_every > 1), a partial update uses the panel's OTP
  * black-and-white partial waveform (0x50 = 0xA9/0x07, 0xE5 = 0x6E, partial window). sent_ tracks
@@ -27,8 +27,6 @@ class EPaperUC8179Gray4 : public EPaperGray4<EPaperUC8179> {
   using EPaperGray4::EPaperGray4;
 
  protected:
-  static constexpr uint8_t CMD_BOOSTER_SOFT_START = 0x06;
-
   bool needs_previous_frame() const override { return true; }
   size_t sent_frame_length() const override { return this->buffer_length_; }
   bool reset() override;

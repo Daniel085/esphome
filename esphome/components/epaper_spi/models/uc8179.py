@@ -122,9 +122,9 @@ waveshare_7_5_v2.extend(
 class UC8179Gray4(UC8179):
     """Four-level grayscale on UC8179 panels, with black-and-white differential partial refresh.
 
-    Sends only panel setting and VCOM/CDI before power-on, matching Waveshare's
-    EPD_7IN5_V2_Init_4Gray so the panel keeps its factory OTP drive voltages. Booster soft start
-    (0x06) and the forced-temperature OTP waveform are sent by the driver after power-on.
+    Configures drive voltages (0x01), booster soft start (0x06), panel/resolution/TCON, and
+    VCOM DC (0x82) before power-on to minimize vertical column crosstalk in 4-gray mode. The
+    forced-temperature OTP waveform (0xE0/0xE5) is selected by the driver after power-on.
     """
 
     class_name = "EPaperUC8179Gray4"
@@ -138,11 +138,24 @@ class UC8179Gray4(UC8179):
         super().__init__(name, class_name=class_name, **defaults)
 
     def get_init_sequence(self, config: dict) -> tuple:
+        width, height = self.get_dimensions(config)
         return (
+            # POWER SETTING (VGH/VGL ±20V, VDH/VDL ±12.0V)
+            (0x01, 0x07, 0x07, 0x30, 0x30),
+            # BOOSTER SOFT START
+            (0x06, 0x27, 0x27, 0x18, 0x17),
             # PANEL SETTING (black/white mode, LUT from OTP)
             (0x00, 0x1F),
+            # RESOLUTION SETTING (width x height)
+            ultrachip_resolution(width, height),
+            # DUAL SPI MODE (disabled)
+            (0x15, 0x00),
             # VCOM AND DATA INTERVAL SETTING
             (0x50, 0x10, 0x07),
+            # TCON SETTING
+            (0x60, 0x22),
+            # VCOM DC SETTING (-2.20V)
+            (0x82, 0x2A),
         )
 
 
