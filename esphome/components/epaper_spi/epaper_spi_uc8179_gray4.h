@@ -15,10 +15,12 @@ namespace esphome::epaper_spi {
  * so white is 0 on the wire.
  *
  * With partial updates enabled (full_update_every > 1), a partial update uses the panel's OTP
- * black-and-white partial waveform (0x50 = 0xA9/0x07, 0xE5 = 0x6E, partial window): DTM1 gets the
- * frame on the panel and DTM2 the new one (non-inverted, 1 = light), each pixel reduced to light or
- * dark. Unchanged pixels are not driven and keep their gray level. The frame on the panel is kept
- * in sent_ rather than in controller RAM, so the panel is deep slept after every update.
+ * black-and-white partial waveform (0x50 = 0xA9/0x07, 0xE5 = 0x6E, partial window). sent_ tracks
+ * the 2-bit level each pixel currently shows on the panel: genuinely unchanged pixels (grays
+ * included) get matching bits in DTM1 and DTM2 and are left undriven, while changed pixels —
+ * including light-gray erased to white or dark-gray drawn to black — are actively driven to solid
+ * black or white and recorded in sent_. Because the panel state is kept host-side, the panel is
+ * deep slept after every update.
  */
 class EPaperUC8179Gray4 : public EPaperGray4<EPaperUC8179> {
  public:
@@ -28,6 +30,7 @@ class EPaperUC8179Gray4 : public EPaperGray4<EPaperUC8179> {
   static constexpr uint8_t CMD_BOOSTER_SOFT_START = 0x06;
 
   bool needs_previous_frame() const override { return true; }
+  size_t sent_frame_length() const override { return this->buffer_length_; }
   bool reset() override;
   void set_gray4_mode_(bool partial);
   bool transfer_data() override;

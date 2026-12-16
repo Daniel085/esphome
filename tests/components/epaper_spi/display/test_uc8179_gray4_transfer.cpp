@@ -130,6 +130,46 @@ TEST(EPaperUC8179Gray4, PartialPushSendsPreviousAndNewHighBitsWithOtpPartialWave
   EXPECT_EQ(bus.data[0x13], (Bytes{0x33, 0xF0}));
 }
 
+/// Changing a gray pixel to black or white on the same side of 50% (light-gray -> white, or
+/// dark-gray -> black) must actively drive the pixel so it does not leave a gray ghost behind,
+/// while genuinely unchanged gray pixels stay undriven.
+TEST(EPaperUC8179Gray4, PartialPushDrivesChangedGraysAndPreservesUnchangedGrays) {
+  TestableUC8179Gray4 display(8, 1);
+  RecordingDelegate bus(&display.dc);
+  display.install(&bus, 5);
+
+  // Full push with: [2(L), 1(D), 2(L), 1(D), 3(W), 0(B), 2(L), 1(D)]
+  draw_row(display, 0, {2, 1, 2, 1, 3, 0, 2, 1});
+  display.set_partial(false);
+  display.run_push();
+  bus.clear();
+
+  // Partial update:
+  // px 0: 2->3 (light gray erased to white) -> MUST drive 0->1
+  // px 1: 1->0 (dark gray drawn to black)   -> MUST drive 1->0
+  // px 2: 2->2 (unchanged light gray)       -> undriven 1->1
+  // px 3: 1->1 (unchanged dark gray)        -> undriven 0->0
+  // px 4: 3->2 (white to light gray)        -> already target 3, undriven 1->1
+  // px 5: 0->1 (black to dark gray)         -> already target 0, undriven 0->0
+  // px 6: 2->0 (light gray to black)        -> drive 1->0
+  // px 7: 1->3 (dark gray to white)         -> drive 0->1
+  // Expected DTM1 (old): 0 1 1 0 1 0 1 0 = 0x6A
+  // Expected DTM2 (new): 1 0 1 0 1 0 0 1 = 0xA9
+  draw_row(display, 0, {3, 0, 2, 1, 2, 1, 0, 3});
+  display.set_partial(true);
+  display.run_push();
+
+  EXPECT_EQ(bus.data[0x10], (Bytes{0x6A})) << "DTM1 did not force transitions for changed gray pixels";
+  EXPECT_EQ(bus.data[0x13], (Bytes{0xA9})) << "DTM2 did not match new B/W targets";
+
+  // Next partial with the same buffer: every pixel now matches what is on the panel (or its B/W
+  // target), so DTM1 and DTM2 must match (all undriven: 1 0 1 0 1 0 0 1 = 0xA9).
+  bus.clear();
+  display.run_push();
+  EXPECT_EQ(bus.data[0x10], (Bytes{0xA9}));
+  EXPECT_EQ(bus.data[0x13], (Bytes{0xA9}));
+}
+
 /// Partial updates turned on after setup allocate the comparison frame at the next reset and set
 /// the post-reset settle delay. Until a whole frame has been sent into it, a partial update falls
 /// back to a full four-level push.
